@@ -1,0 +1,59 @@
+[project]
+name = "motion-yolo"
+version = "0.1.0"
+description = "Standalone YOLO pose bench for the Motion Tennis camera node: four-person tracking, identity stability and frame rate from recorded or generated demo sources."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python>=4.10",
+    "torch>=2.7",
+    "torchvision>=0.22",
+    "ultralytics>=8.3.0",
+    # Required by the Ultralytics ByteTrack/BoT-SORT trackers; pinned here so the
+    # library never tries to pip-install it at runtime.
+    "lap>=0.5.12",
+]
+
+[project.optional-dependencies]
+# TensorRT engine export and inference (`uv sync --extra tensorrt`, ~2.3 GB).
+# TensorRT matches the CUDA 12 major version of the PyTorch wheels below.
+tensorrt = [
+    "tensorrt-cu12>=10.0",
+    "onnx>=1.12,<2",
+]
+
+[project.scripts]
+motion-yolo = "motion_yolo.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+# RTX 50-series (Blackwell, sm_120) needs CUDA 12.8+ PyTorch wheels.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128" }]
+torchvision = [{ index = "pytorch-cu128" }]
+tensorrt-cu12 = [{ index = "nvidia" }]
+tensorrt-cu12-libs = [{ index = "nvidia" }]
+tensorrt-cu12-bindings = [{ index = "nvidia" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[[tool.uv.index]]
+name = "nvidia"
+url = "https://pypi.nvidia.com"
+explicit = true
+
+[tool.uv]
+package = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
