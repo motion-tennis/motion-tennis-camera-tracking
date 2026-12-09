@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# Model weights, demo media and run outputs are local artifacts.
+models/
+media/
+reports/
+*.pt
+*.engine
+*.onnx

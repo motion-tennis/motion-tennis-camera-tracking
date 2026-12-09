@@ -14,6 +14,7 @@ The [S0 contract review and first S1 handoff](docs/s0-contract-review.md) record
 | **Agreed direction** | Webcam-first doubles with one controller/person/avatar per slot; stationary human gestures and automatic avatar locomotion; calibrated 2.5D first, a separately verified true-3D phase later |
 | **Proposed reference** | Native Windows Media Foundation capture, Python RTMO-m 640 × 640 via rtmlib/ONNX Runtime GPU, continuous temporal person tracking and compact pose publication |
 | **Open** | Exact webcam generation, verified GPU/runtime versions, model checksum/notices, calibrated confidence thresholds and actual four-person accuracy/latency |
+| **Experiment (not stage evidence)** | [YOLO pose bench](experiments/motion_yolo/HANDOFF.md) on synthetic input: four-person identity through crossing, frame rate, TensorRT and keypoint smoothing; separate environment, not part of the S1 adapter or its checks; Ultralytics is AGPL-3.0 |
 
 See the [master plan](https://github.com/motion-tennis/documentation/blob/main/docs/master-plan.md) and [tracking-stack specification](https://github.com/motion-tennis/documentation/blob/main/docs/tracking-stack.md). The webcam-first profile replaces the earlier Kinect-first prerequisite. Kinect v2 is an optional later depth adapter requiring its own verified skeleton backend.
 
@@ -128,6 +129,7 @@ tests/               API and file/CLI acceptance tests
 scripts/check_shared_contract.py  Optional generated Python codec checks
 scripts/check_consumer_compatibility.py  Actual C++/debug consumer checks
 requirements-codec.txt  Pinned development-only codec dependencies
+experiments/         Human-requested experiments; own environments, not stage deliverables
 LICENSE              Existing MIT license
 ```
 
