@@ -25,6 +25,7 @@ from .pose import PoseConfig, PoseTracker
 from .slots import SlotAssigner
 from .smoothing import PoseSmoother, SmoothingConfig
 from .sources import Degrade, open_source
+from .udp import DEFAULT_SCHEMA, POSE_PORT, PoseUdpSender, load_motion_codec
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WINDOW = "motion-yolo  |  q / Esc to stop"
@@ -55,6 +56,8 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
                  quiet: bool = False) -> dict:
     model = model or args.model
     imgsz = imgsz or args.imgsz
+    pi_host = getattr(args, "pi_host", None)
+    codec = load_motion_codec(args.motion_schema) if pi_host else None
     source = open_source(args.source, fps=args.fps, loop=not args.no_loop, expect=args.expect,
                          quad_layout=args.quad_layout, tile_height=args.tile_height, motion=args.motion,
                          player_height=args.player_height,
@@ -101,6 +104,7 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
                                 video_path=run_dir / "annotated.mp4" if args.save_video else None,
                                 video_fps=info.fps, lanes=info.lanes, max_width=args.display_width)
     exporter = None
+    sender = None
     origin_ns = time.perf_counter_ns()
     if args.export:
         exporter = PoseExporter(run_dir, width=info.width, height=info.height,
@@ -112,6 +116,11 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
         renderer.start()
     reader.start()
     try:
+        if codec is not None:
+            sender = PoseUdpSender(args.motion_schema, codec, pi_host, args.pi_port,
+                                   width=info.width, height=info.height)
+            if not quiet:
+                print(f"[motion-yolo] sending v0.3 poses to {pi_host}:{args.pi_port} (UDP)")
         while True:
             frame = slot.take(timeout=5.0)
             if frame is None:
@@ -129,9 +138,13 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
                 shown_people = [smoothed.get(p.track_id, p) for p in people]
             complete_ns = time.perf_counter_ns()
             slots_ms = (complete_ns - slots_start) / 1e6
+            visible_slots = assigner.visible()
+            if sender:
+                sender.publish(frame_id=frame.frame_id, capture_ns=frame.capture_ns, complete_ns=complete_ns,
+                               dropped_total=slot.replaced, slots=visible_slots)
             if exporter:
                 exporter.write(frame_id=frame.frame_id, capture_ns=frame.capture_ns, arrival_ns=frame.arrival_ns,
-                               complete_ns=complete_ns, dropped_total=slot.replaced, slots=assigner.visible())
+                               complete_ns=complete_ns, dropped_total=slot.replaced, slots=visible_slots)
 
             fps_now = rate.tick(complete_ns)
             if renderer:
@@ -144,7 +157,7 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
                     f"track ids {len(metrics.track_ids)}   display {renderer.rendered} drawn, "
                     f"{renderer.inbox.replaced} dropped",
                 ]
-                renderer.submit(frame.image, assigner.visible(), hud)
+                renderer.submit(frame.image, visible_slots, hud)
                 stopped_by_user = renderer.quit_requested.is_set()
 
             loop_ns = time.perf_counter_ns() - loop_start
@@ -161,6 +174,8 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
             if args.seconds and (time.perf_counter_ns() - origin_ns) / 1e9 >= args.seconds:
                 break
     finally:
+        if sender:
+            sender.close()
         reader.stop()
         slot.close()
         reader.join(timeout=5)
@@ -179,6 +194,14 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
     results = metrics.report(wall_s=(end_ns - origin_ns) / 1e9, produced=reader.produced, skipped=slot.replaced,
                              late=reader.late, slot_assignments=[s.assignments for s in assigner.slots],
                              targets=targets, paced=args.paced)
+    if sender:
+        udp = sender.report()
+        results["pose_udp"] = udp
+        if not quiet:
+            print(f"[motion-yolo] UDP sent {udp['pose_packets_sent']} poses and "
+                  f"{udp['status_packets_sent']} statuses, "
+                  f"send errors {udp['send_errors']}, stale frames {udp['stale_frames']}, "
+                  f"dropped frames {udp['dropped_frames']}")
     if renderer:
         wall_s = (end_ns - origin_ns) / 1e9
         results["display"] = {
@@ -200,7 +223,8 @@ def run_pipeline(args: argparse.Namespace, *, model: str | None = None, imgsz: i
         "targets": asdict(targets),
         "environment": environment(),
         "results": results,
-        "limits": "Recorded/generated input on this host. Not a live camera, exposure-time or network measurement.",
+        "limits": "Bench timing on this host uses frame delivery timestamps. "
+                  "UDP counts record local sends. Pi receipt and exposure time require separate evidence.",
     }
     if exporter:
         report["export"] = {"manifest": str(run_dir / "manifest.json"), "poses": str(run_dir / "poses.jsonl")}
@@ -369,6 +393,11 @@ def build_parser() -> argparse.ArgumentParser:
     # still fits a 60 fps frame budget on the RTX 5080 laptop (yolo26m: more headroom).
     run_p.add_argument("--model", default="yolo26x-pose.pt")
     run_p.add_argument("--imgsz", type=int, default=640)
+    udp = run_p.add_argument_group("Pi pose output (opt-in)")
+    udp.add_argument("--pi-host", help="Pi IPv4 address or host name for v0.3 pose datagrams")
+    udp.add_argument("--pi-port", type=int, default=POSE_PORT, help="Pi pose input port (default 41020)")
+    udp.add_argument("--motion-schema", type=Path, default=DEFAULT_SCHEMA,
+                     help="Shared motion.v03 .proto file (default: sibling documentation checkout)")
     bench_p = sub.add_parser("bench", parents=[common], help="Headless sweep over models and input sizes")
     bench_p.add_argument("--models", nargs="+", default=["yolo26s-pose.pt", "yolo26m-pose.pt", "yolo26x-pose.pt"])
     bench_p.add_argument("--sizes", nargs="+", type=int, default=[640])
@@ -388,9 +417,15 @@ def tensorrt_available() -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.paced is None:
         args.paced = args.command == "run"
+    if args.command == "run" and args.pi_host:
+        if not args.paced:
+            parser.error("--pi-host requires paced capture")
+        if not 1 <= args.pi_port <= 65535:
+            parser.error("--pi-port must be between 1 and 65535")
     if args.trt is None:
         args.trt = tensorrt_available()
         if not args.trt:
@@ -401,7 +436,10 @@ def main(argv: list[str] | None = None) -> int:
         args.no_display = True
         args.model, args.imgsz = args.models[0], args.sizes[0]
         return bench(args)
-    report = run_pipeline(args)
+    try:
+        report = run_pipeline(args)
+    except (OSError, ValueError) as error:
+        parser.exit(2, f"motion-yolo: {error}\n")
     return 0 if report["results"]["passed"] else 1
 
 

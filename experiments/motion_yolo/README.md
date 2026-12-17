@@ -77,6 +77,11 @@ uv run motion-yolo run --source tennis --motion cross --blur 15 --jpeg 40 --dim 
 uv run motion-yolo bench --source tennis --motion cross --paced --models yolo26x-pose.pt --trackers bytetrack botsort-reid ultralytics-tracker
 ```
 
+To send pose observations to the Pi prototype on UDP 41020, add `--pi-host`
+to a paced `run`. The [live pose integration check](../../docs/live-pose-udp-test.md)
+shows the controller and camera simulator baseline, the UDP check without a webcam,
+and the webcam command. UDP packet counts are written to `report.json`.
+
 The default model is `yolo26x-pose.pt` (see [Crossing, occlusion and jitter](#crossing-occlusion-and-jitter)), run through TensorRT when installed (see [TensorRT](#tensorrt)).
 
 ### Sources

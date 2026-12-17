@@ -30,6 +30,25 @@ CAPTURE_UNCERTAINTY_US = 1000
 TIME_ORIGIN_US = 1_000_000
 
 
+def pose_observations(slots: list[Slot], width: int, height: int) -> list[dict]:
+    """Normalize the same visible COCO joints for file and UDP output."""
+    people = []
+    for slot in slots:
+        person = slot.person
+        if person is None:
+            continue
+        joints = []
+        for index in range(17):
+            score = float(min(1.0, max(0.0, person.keypoint_scores[index])))
+            x = float(min(1.0, max(0.0, person.keypoints[index, 0] / width)))
+            y = float(min(1.0, max(0.0, person.keypoints[index, 1] / height)))
+            joints.append({"coco_joint_index": index, "x_normalized": round(x, 6),
+                           "y_normalized": round(y, 6), "score": round(score, 4),
+                           "state": "TRACKED" if score >= TRACKED_MIN_SCORE else "UNAVAILABLE"})
+        people.append({"person_id": slot.number, "state": "TRACKED", "joints": joints})
+    return people
+
+
 class PoseExporter:
     def __init__(self, directory: Path, *, width: int, height: int, model_id: str, source_name: str,
                  origin_ns: int) -> None:
@@ -63,20 +82,6 @@ class PoseExporter:
 
     def write(self, *, frame_id: int, capture_ns: int, arrival_ns: int, complete_ns: int,
               dropped_total: int, slots: list[Slot]) -> None:
-        people = []
-        for slot in slots:
-            person = slot.person
-            if person is None:
-                continue
-            joints = []
-            for index in range(17):
-                score = float(min(1.0, max(0.0, person.keypoint_scores[index])))
-                x = float(min(1.0, max(0.0, person.keypoints[index, 0] / self.width)))
-                y = float(min(1.0, max(0.0, person.keypoints[index, 1] / self.height)))
-                joints.append({"coco_joint_index": index, "x_normalized": round(x, 6),
-                               "y_normalized": round(y, 6), "score": round(score, 4),
-                               "state": "TRACKED" if score >= TRACKED_MIN_SCORE else "UNAVAILABLE"})
-            people.append({"person_id": slot.number, "state": "TRACKED", "joints": joints})
         record = {
             "sender_session_id": self.session_id,
             "frame_id": str(frame_id),
@@ -87,7 +92,7 @@ class PoseExporter:
             "processing_complete_us": self._us(complete_ns),
             "frames_dropped_total": str(dropped_total),
             "camera_ready": True,
-            "people": people,
+            "people": pose_observations(slots, self.width, self.height),
         }
         self._stream.write(json.dumps(record, separators=(",", ":")) + "\n")
 

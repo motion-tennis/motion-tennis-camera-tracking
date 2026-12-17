@@ -1,5 +1,8 @@
 # motion-yolo handoff
 
+The December 9 record below describes the initial experiment. The opt-in UDP
+sender authorized on December 17 has its own [integration check](../../docs/live-pose-udp-test.md).
+
 [Bench README](README.md) · [Experiments policy](../README.md) · [Repository orientation](../../docs/orientation.md) · [Staged workflow](../../docs/workflow.md) · [Shared handoff template](https://github.com/motion-tennis/documentation/blob/main/docs/contribution-workflow.md#review-and-handoff)
 
 This file is the entry point for anyone continuing the YOLO pose bench. It uses the shared handoff template. Measured results and how to reproduce them are in the [bench README](README.md).
